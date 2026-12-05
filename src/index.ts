@@ -4,7 +4,7 @@
 // Robust by default: network errors, 429s and 5xx answers are retried with backoff (honouring Retry-After), and every
 // post carries an Idempotency-Key, so a retried post is never published twice.
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 
 export type Fields = Record<string, string | number | boolean | string[] | undefined | null>;
 /** A file to upload: bytes with a name, a Blob or File, or a public https URL (Google Drive and Dropbox share links work). */
@@ -730,6 +730,20 @@ export class Reelspan {
       appendFile(form, 'thumbnail', video.thumbnail);
       return this.request<R>('POST', '/v1/youtube/thumbnail', { form });
     },
+  };
+
+  /** The Instagram accounts shared with a profile's Instagram connection, and which one posts go to. */
+  readonly instagram = {
+    /** One per Facebook Page that was shared and has an Instagram professional account. */
+    accounts: (username: string) =>
+      this.request<Json & { success: true; accounts: { id: string; username: string | null; name: string | null; picture: string | null; page_id: string; selected: boolean }[]; selected_account_id: string | null; selected_username: string | null }>(
+        'GET',
+        '/v1/instagram/accounts',
+        { query: { profile_username: username } },
+      ),
+    /** The account the profile posts to; the first shared one is used until one is chosen. */
+    selectAccount: (username: string, accountId: string) =>
+      this.request<Json & { success: true; instagram_account_id: string; instagram_username: string | null }>('POST', '/v1/instagram/account', { json: { profile_username: username, instagram_account_id: accountId } }),
   };
 
   /** The Facebook Pages connected to a profile, and which one posts go to. */

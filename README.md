@@ -138,6 +138,7 @@ await reelspan.autodms.logs(monitor.monitor_id);
 | `dms` | `conversations`, `send` |
 | `autodms` | `start`, `list`, `get`, `logs`, `pause`, `resume`, `stop`, `check`, `delete` |
 | `youtube` | `subtitles.list/add/delete`, `setThumbnail` |
+| `instagram` | `accounts`, `selectAccount` |
 | `facebook` | `pages`, `selectPage`, `clearPage`, `pageInfo`, `updatePageInfo` |
 | `linkedin` | `pages`, `selectPage`, `clearPage` |
 | `googleBusiness` | `locations`, `selectLocation`, `clearLocation` |

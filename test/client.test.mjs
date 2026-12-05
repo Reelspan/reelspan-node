@@ -184,6 +184,10 @@ test('adds YouTube subtitles from a file as multipart, and from text as JSON', a
 
 test('reads lookups, analytics by post id, impressions and the scheduled thumbnail link', async () => {
   const { client, calls } = fake(() => json({ success: true }));
+  await client.instagram.selectAccount('brand', 'ig2');
+  assert.equal(calls[0].url.endsWith('/v1/instagram/account'), true);
+  assert.deepEqual(JSON.parse(calls[0].init.body), { profile_username: 'brand', instagram_account_id: 'ig2' });
+  calls.length = 0;
   await client.facebook.selectPage('brand', 'p1');
   assert.deepEqual(JSON.parse(calls[0].init.body), { profile_username: 'brand', facebook_page_id: 'p1' });
   await client.pinterest.sections('brand', 'b 1');
