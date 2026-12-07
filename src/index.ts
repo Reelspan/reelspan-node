@@ -623,7 +623,7 @@ export class Reelspan {
 
   /**
    * AI reframe: turn a video into another shape, following the subject scene by scene (or showing a scene whole on a
-   * blurred background). One AI credit per started minute of video, paid once for every shape of it. For a post, pass `reframe: true` to `posts.video` instead.
+   * blurred background). One AI credit per started minute of video, for each shape. For a post, pass `reframe: true` to `posts.video` instead.
    */
   readonly reframe = {
     create: (input: { mediaId: string; aspect: ReframeAspect; fill?: ReframeFill; saveToLibrary?: boolean }) =>
