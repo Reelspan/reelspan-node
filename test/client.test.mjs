@@ -41,6 +41,24 @@ test('posts a video as multipart with repeated platforms and an idempotency key'
   assert.ok(calls[0].headers.get('idempotency-key'));
 });
 
+test('a video post sends the reframe switch, a shape per network and the fill', async () => {
+  const { client, calls } = fake(() => json({ success: true }));
+  await client.posts.video({ user: 'brand', platforms: ['tiktok', 'youtube'], videoMediaId: 'med_1', reframe: true, aspects: { youtube: 'original' }, reframeFill: 'black' });
+  const form = calls[0].init.body;
+  assert.equal(form.get('reframe'), 'true');
+  assert.equal(form.get('youtube_aspect'), 'original');
+  assert.equal(form.get('reframe_fill'), 'black');
+});
+
+test('reframe.create and reframe.get call the reframe endpoints', async () => {
+  const { client, calls } = fake(() => json({ success: true, reframe_id: 'rf_1', status: 'completed' }));
+  await client.reframe.create({ mediaId: 'med_1', aspect: '9:16', saveToLibrary: true });
+  assert.equal(calls[0].url, 'https://api.test/v1/reframe');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { media_id: 'med_1', aspect: '9:16', save_to_library: true });
+  assert.equal((await client.reframe.wait('rf_1')).status, 'completed');
+  assert.equal(calls[1].url, 'https://api.test/v1/reframe/rf_1');
+});
+
 test('a text post sends platform as a JSON list, and keeps a key you pass', async () => {
   const { client, calls } = fake(() => json({ success: true }));
   await client.posts.text({ user: 'brand', platforms: ['x'], title: 'Hello', idempotencyKey: 'mine' });

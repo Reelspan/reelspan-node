@@ -4,7 +4,7 @@
 // Robust by default: network errors, 429s and 5xx answers are retried with backoff (honouring Retry-After), and every
 // post carries an Idempotency-Key, so a retried post is never published twice.
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 
 export type Fields = Record<string, string | number | boolean | string[] | undefined | null>;
 /** A file to upload: bytes with a name, a Blob or File, or a public https URL (Google Drive and Dropbox share links work). */
@@ -212,7 +212,52 @@ export type ActivityEntry = Json & {
   target: { type: string | null; id: string | null };
   metadata: Json;
 };
-export type Preferences = { weekStartDay: 0 | 1; timezone: string | null };
+export type Preferences = {
+  weekStartDay: 0 | 1;
+  timezone: string | null;
+  /** Reframe every video post with AI for each network, unless the post sends `reframe: false` */
+  reframe: boolean;
+};
+
+export type ReframeAspect = '9:16' | '4:5' | '1:1' | '2:3' | '4:3' | '16:9';
+export type ReframeFill = 'blur' | 'black';
+/** An AI reframe: poll `reframe.get` until `status` is `completed`, then post `output_media_id`. */
+export type Reframe = Json & {
+  reframe_id: string;
+  media_id: string | null;
+  aspect: ReframeAspect;
+  fill: ReframeFill;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  stage: 'reading' | 'looking' | 'rendering' | 'saving' | null;
+  progress: number;
+  source_seconds: number;
+  /** false: made without the AI (every scene shown whole, nothing charged); `note` says why */
+  ai: boolean;
+  note: string | null;
+  credits: number;
+  output_media_id: string | null;
+  url: string | null;
+  width: number | null;
+  height: number | null;
+  scenes: { start_seconds: number; end_seconds: number; layout: 'crop' | 'fit'; why: string | null }[];
+  saved_to_library: boolean;
+  error: string | null;
+  error_code: string | null;
+};
+/** AI reframing on a video post. */
+export type VideoReframe = {
+  /** Reframe the video with AI into the shape each network shows best. Leave it out to use the workspace preference. */
+  reframe?: boolean;
+  /** A shape per network, overriding the automatic one: `{ youtube: '9:16', linkedin: '1:1' }`; `'original'` keeps it as it is */
+  aspects?: Partial<Record<Platform | (string & {}), ReframeAspect | 'original'>>;
+  /** Behind a scene shown whole: a blurred copy of the video (default) or black */
+  reframeFill?: ReframeFill;
+};
+const reframeFields = (p: VideoReframe): Fields => ({
+  reframe: p.reframe === undefined ? undefined : String(p.reframe),
+  reframe_fill: p.reframeFill,
+  ...Object.fromEntries(Object.entries(p.aspects ?? {}).map(([k, v]) => [`${k}_aspect`, v])),
+});
 export type LimitWindow = { used: number; limit: number; remaining: number; window_seconds: number };
 
 const postTarget = (t: PostTarget) => ({ request_id: t.requestId, platform: t.platform, user: t.user, post_id: t.postId });
@@ -360,11 +405,11 @@ export class Reelspan {
 
   readonly posts = {
     /** A video file, bytes, or a public URL; or `videoMediaId` from media.upload / the library. Large files go up in parts first. */
-    video: async (p: PostCommon & { video?: FileInput; videoMediaId?: string; thumbnail?: FileInput }) => {
+    video: async (p: PostCommon & VideoReframe & { video?: FileInput; videoMediaId?: string; thumbnail?: FileInput }) => {
       let mediaId = p.videoMediaId;
       if (!mediaId && p.video && typeof p.video !== 'string' && toBlob(p.video).size >= this.directUploadBytes) mediaId = (await this.media.upload(p.video, { kind: 'video' })).media_id;
       const form = new FormData();
-      appendFields(form, { ...common(p), video_media_id: mediaId });
+      appendFields(form, { ...common(p), ...reframeFields(p), video_media_id: mediaId });
       if (p.video !== undefined && !mediaId) appendFile(form, 'video', p.video);
       if (p.thumbnail !== undefined) appendFile(form, typeof p.thumbnail === 'string' ? 'thumbnail_url' : 'thumbnail', p.thumbnail);
       return this.request<PostResponse>('POST', '/v1/posts/video', { form, ...postOpts(p) });
@@ -551,6 +596,27 @@ export class Reelspan {
       this.request('POST', '/v1/ai/adapt-captions', { json: { text: input.text, notes: input.notes, media_id: input.mediaId, photo_media_ids: input.photoMediaIds, platforms: input.platforms, kind: input.kind, language: input.language } }),
     /** Your captions, adapted to each network's style and limits: `{ youtube: { title: '…' } }`. */
     rewriteCaptions: (content: Json, opts: { platforms?: string[]; language?: string; instructions?: string } = {}) => this.request('POST', '/v1/ai/rewrite-captions', { json: { content, ...opts } }),
+  };
+
+  /**
+   * AI reframe: turn a video into another shape, following the subject scene by scene (or showing a scene whole on a
+   * blurred background). One AI credit per started 5 minutes. For a post, pass `reframe: true` to `posts.video` instead.
+   */
+  readonly reframe = {
+    create: (input: { mediaId: string; aspect: ReframeAspect; fill?: ReframeFill; saveToLibrary?: boolean }) =>
+      this.request<Reframe & { success: true }>('POST', '/v1/reframe', { json: { media_id: input.mediaId, aspect: input.aspect, fill: input.fill, save_to_library: input.saveToLibrary } }),
+    get: (reframeId: string) => this.request<Reframe & { success: true }>('GET', `/v1/reframe/${encodeURIComponent(reframeId)}`),
+    list: (q: { mediaId?: string; limit?: number } = {}) => this.request<Json & { success: true; reframes: Reframe[] }>('GET', '/v1/reframe', { query: { media_id: q.mediaId, limit: q.limit } }),
+    /** Polls until the reframe completes or fails (every 3 seconds, up to `timeoutMs`, default 15 minutes). */
+    wait: async (reframeId: string, opts: { timeoutMs?: number; signal?: AbortSignal } = {}) => {
+      const until = Date.now() + (opts.timeoutMs ?? 15 * 60_000);
+      for (;;) {
+        const r = await this.reframe.get(reframeId);
+        if (r.status === 'completed' || r.status === 'failed' || Date.now() > until) return r;
+        await new Promise((res) => setTimeout(res, 3000));
+        opts.signal?.throwIfAborted();
+      }
+    },
   };
 
   readonly pinterest = {
