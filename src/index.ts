@@ -4,7 +4,7 @@
 // Robust by default: network errors, 429s and 5xx answers are retried with backoff (honouring Retry-After), and every
 // post carries an Idempotency-Key, so a retried post is never published twice.
 
-export const VERSION = '1.4.0';
+export const VERSION = '1.4.1';
 
 export type Fields = Record<string, string | number | boolean | string[] | undefined | null>;
 /** A file to upload: bytes with a name, a Blob or File, or a public https URL (Google Drive and Dropbox share links work). */
@@ -239,7 +239,7 @@ export type Reframe = Json & {
   url: string | null;
   width: number | null;
   height: number | null;
-  scenes: { start_seconds: number; end_seconds: number; layout: 'crop' | 'fit'; why: string | null }[];
+  scenes: { start_seconds: number; end_seconds: number; layout: 'crop' | 'fit' | 'split'; why: string | null }[];
   saved_to_library: boolean;
   error: string | null;
   error_code: string | null;
