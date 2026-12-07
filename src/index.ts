@@ -221,6 +221,27 @@ export type Preferences = {
 
 export type ReframeAspect = '9:16' | '4:5' | '1:1' | '2:3' | '4:3' | '16:9';
 export type ReframeFill = 'blur' | 'black';
+/**
+ * A correction to one scene of a reframe. `auto`: back to the AI's choice; `follow`: one person (`face`, an index into
+ * the scene's `faces`); `fit`: the scene whole; `split`: two people stacked (`faces`, top first; tall shapes only);
+ * `focus`: keep one point in the picture (`focus`, x and y as shares of the picture).
+ */
+export type ReframeEdit =
+  | { scene: number; layout: 'auto' | 'fit' }
+  | { scene: number; layout: 'follow'; face: number }
+  | { scene: number; layout: 'split'; faces: [number, number] }
+  | { scene: number; layout: 'focus'; focus: [number, number] };
+/** One scene of a reframe: how it is framed, the people in it (x1, y1, x2, y2 as shares) and who speaks from when. */
+export type ReframeScene = {
+  index: number;
+  start_seconds: number;
+  end_seconds: number;
+  layout: 'crop' | 'fit' | 'split';
+  why: string | null;
+  faces: [number, number, number, number][];
+  speakers: { start_seconds: number; face: number }[];
+  edit: ReframeEdit | null;
+};
 /** An AI reframe: poll `reframe.get` until `status` is `completed`, then post `output_media_id`. */
 export type Reframe = Json & {
   reframe_id: string;
@@ -239,7 +260,9 @@ export type Reframe = Json & {
   url: string | null;
   width: number | null;
   height: number | null;
-  scenes: { start_seconds: number; end_seconds: number; layout: 'crop' | 'fit'; why: string | null }[];
+  scenes: ReframeScene[];
+  /** whether its scenes can be corrected with `reframe.edit` */
+  editable: boolean;
   saved_to_library: boolean;
   error: string | null;
   error_code: string | null;
@@ -607,6 +630,11 @@ export class Reelspan {
       this.request<Reframe & { success: true }>('POST', '/v1/reframe', { json: { media_id: input.mediaId, aspect: input.aspect, fill: input.fill, save_to_library: input.saveToLibrary } }),
     get: (reframeId: string) => this.request<Reframe & { success: true }>('GET', `/v1/reframe/${encodeURIComponent(reframeId)}`),
     list: (q: { mediaId?: string; limit?: number } = {}) => this.request<Json & { success: true; reframes: Reframe[] }>('GET', '/v1/reframe', { query: { media_id: q.mediaId, limit: q.limit } }),
+    /**
+     * Corrects scenes and makes the video again, for free (the AI isn't asked again): follow a different person, show a
+     * scene whole, stack two people, keep a point in the picture, or `auto` to undo. Then `wait` for the new video.
+     */
+    edit: (reframeId: string, scenes: ReframeEdit[]) => this.request<Reframe & { success: true }>('POST', `/v1/reframe/${encodeURIComponent(reframeId)}/edit`, { json: { scenes } }),
     /** Polls until the reframe completes or fails (every 3 seconds, up to `timeoutMs`, default 15 minutes). */
     wait: async (reframeId: string, opts: { timeoutMs?: number; signal?: AbortSignal } = {}) => {
       const until = Date.now() + (opts.timeoutMs ?? 15 * 60_000);

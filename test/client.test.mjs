@@ -59,6 +59,14 @@ test('reframe.create and reframe.get call the reframe endpoints', async () => {
   assert.equal(calls[1].url, 'https://api.test/v1/reframe/rf_1');
 });
 
+test('reframe.edit sends the scene corrections', async () => {
+  const { client, calls } = fake(() => json({ success: true, reframe_id: 'rf_1', status: 'queued' }));
+  await client.reframe.edit('rf_1', [{ scene: 0, layout: 'follow', face: 1 }, { scene: 2, layout: 'fit' }]);
+  assert.equal(calls[0].url, 'https://api.test/v1/reframe/rf_1/edit');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { scenes: [{ scene: 0, layout: 'follow', face: 1 }, { scene: 2, layout: 'fit' }] });
+});
+
 test('a text post sends platform as a JSON list, and keeps a key you pass', async () => {
   const { client, calls } = fake(() => json({ success: true }));
   await client.posts.text({ user: 'brand', platforms: ['x'], title: 'Hello', idempotencyKey: 'mine' });
