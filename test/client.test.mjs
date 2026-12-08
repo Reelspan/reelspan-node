@@ -254,3 +254,17 @@ test('checks account sign-ins and waits for results on the server', async () => 
   await client.posts.wait('r1', { timeoutMs: 30_000 });
   assert.match(calls[2].url, /\/v1\/posts\/status\?request_id=r1&wait=(29|30)$/);
 });
+
+test('edits a profile: JSON for the name or a link, multipart for picture bytes', async () => {
+  const { client, calls } = fake(() => json({ success: true, profile: { username: 'brand', image_url: 'https://app.test/profile-images/prof_1?v=1' } }));
+  await client.profiles.update('brand', { displayName: 'Brand Co', imageUrl: 'https://example.com/logo.png' });
+  assert.equal(calls[0].init.method, 'PATCH');
+  assert.equal(calls[0].url, 'https://api.test/v1/profiles/brand');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { display_name: 'Brand Co', image_url: 'https://example.com/logo.png' });
+  await client.profiles.update('brand', { image: new Uint8Array([137, 80, 78, 71]), displayName: null });
+  const form = calls[1].init.body;
+  assert.equal(form.get('image').size, 4);
+  assert.equal(form.get('display_name'), '');
+  await client.profiles.update('brand', { removeImage: true });
+  assert.deepEqual(JSON.parse(calls[2].init.body), { remove_image: true });
+});

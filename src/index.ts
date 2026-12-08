@@ -4,7 +4,7 @@
 // Robust by default: network errors, 429s and 5xx answers are retried with backoff (honouring Retry-After), and every
 // post carries an Idempotency-Key, so a retried post is never published twice.
 
-export const VERSION = '1.4.0';
+export const VERSION = '1.7.0';
 
 export type Fields = Record<string, string | number | boolean | string[] | undefined | null>;
 /** A file to upload: bytes with a name, a Blob or File, or a public https URL (Google Drive and Dropbox share links work). */
@@ -100,8 +100,20 @@ export type PlatformResult = Json & { platform: string; success: boolean; url?: 
 export type PostResponse = Json & { success: boolean; request_id?: string; job_id?: string; results?: Record<string, PlatformResult>; usage?: Json };
 /** Where a post stands: `pending`, `in_progress`, `completed`, `failed` or `cancelled`, with each network's result. */
 export type PostStatus = Json & { status: string; results: PlatformResult[] };
-export type Profile = Json & { username: string; display_name: string | null; created_at: string; social_accounts: Record<string, Json | ''> };
+export type Profile = Json & { username: string; display_name: string | null; image_url: string | null; created_at: string; social_accounts: Record<string, Json | ''> };
 export type MediaUpload = Json & { success: true; media_id: string; kind: 'video' | 'photo' | 'document'; content_type: string; size_bytes: number; duration_seconds: number | null };
+
+/** What `profiles.update` changes; fields left out stay as they are. */
+export type ProfileUpdate = {
+  /** The name shown for the profile; null clears it */
+  displayName?: string | null;
+  /** The new picture: bytes, a Blob or File, `{ data, name }`, or a public link */
+  image?: FileInput | Uint8Array;
+  /** A public link to the new picture; null removes it */
+  imageUrl?: string | null;
+  /** true removes the picture */
+  removeImage?: boolean;
+};
 
 type Req = { query?: Fields; json?: unknown; form?: FormData } & RequestOptions;
 
@@ -383,6 +395,26 @@ export class Reelspan {
     get: (username: string) => this.request<Json & { profile: Profile }>('GET', `/v1/profiles/${enc(username)}`),
     create: (username: string, displayName?: string) => this.request<Json & { profile: Profile }>('POST', '/v1/profiles', { json: { username, display_name: displayName } }),
     rename: (username: string, displayName: string | null) => this.request<Json & { profile: Profile }>('PATCH', `/v1/profiles/${enc(username)}`, { json: { display_name: displayName } }),
+    /**
+     * Changes a profile's display name and/or picture; what you leave out stays as it is. The picture is a PNG,
+     * JPEG, WebP or GIF up to 5 MB, as bytes or a Blob (`image`) or a public link (`imageUrl`); it is cropped to a
+     * square and kept as a 256×256 WebP, returned as the profile's `image_url`. `removeImage: true` removes it.
+     */
+    update: (username: string, changes: ProfileUpdate) => {
+      const { displayName, image, imageUrl, removeImage } = changes;
+      if (image !== undefined && typeof image !== 'string') {
+        const form = new FormData();
+        if (displayName !== undefined) form.append('display_name', displayName ?? '');
+        form.append('image', image instanceof Uint8Array ? new Blob([image as BlobPart]) : toBlob(image), image instanceof Uint8Array ? 'image' : nameOf(image, 'image'));
+        return this.request<Json & { profile: Profile }>('PATCH', `/v1/profiles/${enc(username)}`, { form });
+      }
+      const link = typeof image === 'string' ? image : imageUrl;
+      const json: Json = {};
+      if (displayName !== undefined) json.display_name = displayName;
+      if (link !== undefined) json.image_url = link;
+      if (removeImage) json.remove_image = true;
+      return this.request<Json & { profile: Profile }>('PATCH', `/v1/profiles/${enc(username)}`, { json });
+    },
     delete: (username: string) => this.request('DELETE', '/v1/profiles', { json: { username } }),
     /** @deprecated use `connect.link` */
     connectLink: (username: string, branding: Json = {}) => this.connect.link(username, branding),
