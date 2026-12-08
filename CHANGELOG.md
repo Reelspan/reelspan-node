@@ -6,6 +6,9 @@
   it a picture (PNG, JPEG, WebP or GIF up to 5 MB, as bytes, a Blob or a public link). The picture is cropped to a
   square and kept as a 256×256 WebP; `removeImage: true` removes it.
 - Profiles now have `image_url`: the profile's picture, or `null`.
+- Media library: `library.list` takes `q`, `sort` (`newest`, `oldest`, `largest`, `smallest`, `name`) and `cursor`
+  (the previous page's `next_cursor`), and each file has `used_in_posts`. New `library.rename(mediaId, title)` and
+  `library.removeMany(mediaIds)`.
 
 ## 1.6.0
 

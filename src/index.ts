@@ -631,11 +631,16 @@ export class Reelspan {
   }
 
   readonly library = {
-    list: (query: { kind?: 'video' | 'photo' | 'document'; limit?: number; before?: string } = {}) => this.request('GET', '/v1/library', { query }),
+    /** Newest first unless `sort` says otherwise; pass `next_cursor` back as `cursor` for the next page. */
+    list: (query: { kind?: 'video' | 'photo' | 'document'; q?: string; sort?: 'newest' | 'oldest' | 'largest' | 'smallest' | 'name'; limit?: number; cursor?: string; before?: string } = {}) => this.request('GET', '/v1/library', { query }),
     keep: (mediaIds: string[], title?: string) => this.request('POST', '/v1/library', { json: { media_ids: mediaIds, title } }),
     /** From a Google Drive or Dropbox share link, or any public https link. */
     import: (url: string, title?: string) => this.request('POST', '/v1/library/import', { json: { url, title } }),
     remove: (mediaId: string) => this.request('DELETE', `/v1/library/${enc(mediaId)}`),
+    /** Up to 100 at once; ids not in the library are skipped. */
+    removeMany: (mediaIds: string[]) => this.request('POST', '/v1/library/remove', { json: { media_ids: mediaIds } }),
+    /** A new name; `null` shows the file name again. */
+    rename: (mediaId: string, title: string | null) => this.request('PATCH', `/v1/library/${enc(mediaId)}`, { json: { title } }),
     /** A short-lived link to download the file. */
     fileUrl: async (mediaId: string) => {
       const res = await this.doFetch(`${this.base}/v1/library/${enc(mediaId)}/file`, { headers: { authorization: `Bearer ${this.key}` }, redirect: 'manual' });
