@@ -895,7 +895,7 @@ export class Reelspan {
   readonly instagram = {
     /** One per Facebook Page that was shared and has an Instagram professional account. */
     accounts: (username: string) =>
-      this.request<Json & { success: true; accounts: { id: string; username: string | null; name: string | null; picture: string | null; page_id: string; selected: boolean }[]; selected_account_id: string | null; selected_username: string | null }>(
+      this.request<Json & { success: true; accounts: { id: string; username: string | null; name: string | null; picture: string | null; page_id: string | null; selected: boolean }[]; selected_account_id: string | null; selected_username: string | null }>(
         'GET',
         '/v1/instagram/accounts',
         { query: { profile_username: username } },
