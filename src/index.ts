@@ -4,7 +4,7 @@
 // Robust by default: network errors, 429s and 5xx answers are retried with backoff (honouring Retry-After), and every
 // post carries an Idempotency-Key, so a retried post is never published twice.
 
-export const VERSION = '1.8.0';
+export const VERSION = '1.9.0';
 
 export type Fields = Record<string, string | number | boolean | string[] | undefined | null>;
 /** A file to upload: bytes with a name, a Blob or File, or a public https URL (Google Drive and Dropbox share links work). */
@@ -470,9 +470,12 @@ export class Reelspan {
     link: (username: string, branding: Json = {}) => this.request<Json & { access_url: string; duration: string }>('POST', '/v1/connect-links', { json: { username, ...branding } }),
     /** Checks a connect token from a link (as your own page would). */
     validate: (token: string) => this.validateToken(token),
-    /** Starts an OAuth connection and returns the network's authorize_url to send them to. */
-    oauthStart: (platform: Platform | (string & {}), opts: { profile?: string; redirectUrl?: string } = {}) =>
-      this.request<Json & { authorize_url: string; state: string; expires_in: number }>('POST', `/v1/oauth/${enc(platform)}/start`, { json: { profile: opts.profile, redirect_url: opts.redirectUrl } }),
+    /**
+     * Starts an OAuth connection and returns the network's authorize_url to send them to. `login: 'instagram'`
+     * (Instagram only) signs in with Instagram itself, for a Business or Creator account with no Facebook Page.
+     */
+    oauthStart: (platform: Platform | (string & {}), opts: { profile?: string; redirectUrl?: string; login?: 'facebook' | 'instagram' } = {}) =>
+      this.request<Json & { authorize_url: string; state: string; expires_in: number }>('POST', `/v1/oauth/${enc(platform)}/start`, { json: { profile: opts.profile, redirect_url: opts.redirectUrl, login: opts.login } }),
   };
 
   // the token, not the API key, is the credential here
