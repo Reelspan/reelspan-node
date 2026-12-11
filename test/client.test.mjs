@@ -50,6 +50,15 @@ test('a video post sends the reframe switch, a shape per network and the fill', 
   assert.equal(form.get('reframe_fill'), 'black');
 });
 
+test('offers.get reads the current offer and the workspace discount', async () => {
+  const body = { success: true, offer: { label: 'Black Friday', code: 'BF', ends_at: '2026-12-01T00:00:00.000Z', applies_to: 'yearly', applied_automatically: true, checkout_url: 'https://app.test/dashboard/billing' }, your_discount: null, plan: 'starter', can_upgrade: true };
+  const { client, calls } = fake(() => json(body));
+  const r = await client.offers.get();
+  assert.equal(calls[0].url, 'https://api.test/v1/offers');
+  assert.equal(calls[0].init.method, 'GET');
+  assert.equal(r.offer.applies_to, 'yearly');
+});
+
 test('reframe.create and reframe.get call the reframe endpoints', async () => {
   const { client, calls } = fake(() => json({ success: true, reframe_id: 'rf_1', status: 'completed' }));
   await client.reframe.create({ mediaId: 'med_1', aspect: '9:16', saveToLibrary: true });

@@ -4,7 +4,7 @@
 // Robust by default: network errors, 429s and 5xx answers are retried with backoff (honouring Retry-After), and every
 // post carries an Idempotency-Key, so a retried post is never published twice.
 
-export const VERSION = '1.7.0';
+export const VERSION = '1.8.0';
 
 export type Fields = Record<string, string | number | boolean | string[] | undefined | null>;
 /** A file to upload: bytes with a name, a Blob or File, or a public https URL (Google Drive and Dropbox share links work). */
@@ -225,6 +225,30 @@ export type ActivityEntry = Json & {
   target: { type: string | null; id: string | null };
   metadata: Json;
 };
+/** GET /v1/offers: the seasonal offer while it runs, and the discount on this workspace's subscription. */
+export type Offers = {
+  success: true;
+  /** The seasonal offer (Black Friday, New Year) while it runs, else null. */
+  offer: {
+    label: string;
+    code: string;
+    /** When it ends (ISO 8601) */
+    ends_at: string;
+    /** `yearly`: yearly billing only; `all`: monthly and yearly */
+    applies_to: 'yearly' | 'all';
+    /** The code is applied at checkout on its own */
+    applied_automatically: true;
+    /** The dashboard billing page, where a plan is picked and paid */
+    checkout_url: string;
+  } | null;
+  /** The discount on this workspace's current subscription, else null. */
+  your_discount: { code: string | null; label: string | null } | null;
+  /** The workspace's plan */
+  plan: string;
+  /** false on the top plan */
+  can_upgrade: boolean;
+};
+
 export type Preferences = {
   weekStartDay: 0 | 1;
   timezone: string | null;
@@ -967,6 +991,11 @@ export class Reelspan {
     get: () => this.request<Json & { success: true; preferences: Preferences }>('GET', '/v1/preferences'),
     /** Send only what changes; `timezone: null` goes back to UTC. */
     set: (prefs: Partial<Preferences>) => this.request<Json & { success: true; preferences: Preferences }>('POST', '/v1/preferences', { json: prefs }),
+  };
+
+  /** Pricing beyond the list: the seasonal offer while it runs, this workspace's own discount, and its plan. */
+  readonly offers = {
+    get: () => this.request<Json & Offers>('GET', '/v1/offers'),
   };
 
   readonly approvals = {
