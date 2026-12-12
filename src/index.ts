@@ -101,6 +101,17 @@ export type PostResponse = Json & { success: boolean; request_id?: string; job_i
 /** Where a post stands: `pending`, `in_progress`, `completed`, `failed` or `cancelled`, with each network's result. */
 export type PostStatus = Json & { status: string; results: PlatformResult[] };
 export type Profile = Json & { username: string; display_name: string | null; image_url: string | null; created_at: string; social_accounts: Record<string, Json | ''> };
+export type UploadLink = {
+  id: string;
+  url: string;
+  status: 'waiting' | 'receiving' | 'done' | 'expired';
+  kind: 'any' | 'video' | 'photo' | 'document';
+  max_files: number;
+  note: string | null;
+  expires_at: string;
+  done_at: string | null;
+  files: { media_id: string; kind: 'video' | 'photo' | 'document'; content_type: string; size_bytes: number; filename: string | null }[];
+};
 export type MediaUpload = Json & { success: true; media_id: string; kind: 'video' | 'photo' | 'document'; content_type: string; size_bytes: number; duration_seconds: number | null };
 
 /** What `profiles.update` changes; fields left out stay as they are. */
@@ -621,6 +632,15 @@ export class Reelspan {
       if (opts.save) await this.library.keep([r.media_id], opts.title);
       return r;
     },
+    /**
+     * A one-time page (valid an hour) where someone drops photos, videos or PDFs into your workspace without signing
+     * in: send them `url`, then `getUploadLink(id)` for the media_ids of what arrived. For AI chats that can't pass an
+     * attached file, and for collecting files from a client.
+     */
+    createUploadLink: (opts: { kind?: 'any' | 'video' | 'photo' | 'document'; maxFiles?: number; note?: string } = {}) =>
+      this.request<UploadLink & { success: true }>('POST', '/v1/media/upload-links', { json: { kind: opts.kind, max_files: opts.maxFiles, note: opts.note } }),
+    /** What has arrived on an upload link; `status` is `done` once they pressed Done. */
+    getUploadLink: (id: string) => this.request<UploadLink & { success: true }>('GET', `/v1/media/upload-links/${enc(id)}`),
   };
 
   private async uploadInParts(blob: Blob, filename: string, kind: 'video' | 'photo' | 'document', onProgress?: (sent: number, total: number) => void): Promise<MediaUpload> {
