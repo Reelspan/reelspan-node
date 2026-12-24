@@ -4,7 +4,7 @@
 // Robust by default: network errors, 429s and 5xx answers are retried with backoff (honouring Retry-After), and every
 // post carries an Idempotency-Key, so a retried post is never published twice.
 
-export const VERSION = '1.9.0';
+export const VERSION = '1.10.0';
 
 export type Fields = Record<string, string | number | boolean | string[] | undefined | null>;
 /** A file to upload: bytes with a name, a Blob or File, or a public https URL (Google Drive and Dropbox share links work). */
@@ -461,7 +461,7 @@ export class Reelspan {
      * `signed_out`, `expiring` (within 7 days), `not_checked` or `error`. Run it before a batch of posts.
      */
     health: (username: string) =>
-      this.request<Json & { success: true; profile_username: string; ok: boolean; accounts: (Json & { platform: string; handle: string | null; status: 'ok' | 'signed_out' | 'expiring' | 'not_checked' | 'error'; message: string; access_expires_at: string | null; reconnect_by: string | null })[] }>('GET', '/v1/accounts/health', { query: { profile: username } }),
+      this.request<Json & { success: true; profile_username: string; ok: boolean; accounts: (Json & { platform: string; handle: string | null; status: 'ok' | 'signed_out' | 'expiring' | 'not_checked' | 'error'; message: string; access_expires_at: string | null; reconnect_by: string | null; inbox_paused?: { since: string; next_test_at: string; message: string } | null })[] }>('GET', '/v1/accounts/health', { query: { profile: username } }),
   };
 
   /** Connecting accounts for people who have no Reelspan login (your customers). */
@@ -961,6 +961,13 @@ export class Reelspan {
   readonly tiktok = {
     /** What the profile's TikTok account may post: privacy levels, interactions and its longest video. */
     creatorInfo: (username: string) => this.request<Json & { success: true }>('GET', '/v1/tiktok/creator-info', { query: { profile_username: username } }),
+    /**
+     * Say the profile's TikTok inbox has room again. When TikTok says an inbox is full, Reelspan pauses posts to it
+     * (post_mode MEDIA_UPLOAD) and refuses new ones with error_code `tiktok_inbox_full`; call this after posting or
+     * deleting the drafts in the TikTok app to resume at once (it also resumes on its own when an hourly test post
+     * goes through). `was_paused` is false when it wasn't paused.
+     */
+    inboxCleared: (username: string) => this.request<Json & { success: true; was_paused: boolean }>('POST', '/v1/tiktok/inbox-cleared', { json: { profile_username: username } }),
   };
 
   readonly reddit = {

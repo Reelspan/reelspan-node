@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.10.0
+
+- `tiktok.inboxCleared(username)`: when TikTok says an account's inbox is full, Reelspan now pauses posts to that
+  inbox (`post_mode: MEDIA_UPLOAD`) and refuses new ones at once with HTTP 409 and `error_code: 'tiktok_inbox_full'`
+  (with `paused_since` and `next_test_at`), instead of sending each one to be refused. One post an hour is let
+  through to test the inbox, and the pause lifts when TikTok takes it. Call `inboxCleared` after posting or deleting
+  the drafts in the TikTok app to resume at once. Direct posts are never paused.
+- `accounts.health()`: each TikTok account has `inbox_paused` (`since`, `next_test_at`, `message`) while it is
+  paused, and `ok` is false.
+
 ## 1.9.0
 
 - `connect.oauthStart('instagram', { login: 'instagram' })`: connect Instagram with Instagram's own login, for a Business or Creator
