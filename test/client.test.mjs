@@ -277,3 +277,75 @@ test('edits a profile: JSON for the name or a link, multipart for picture bytes'
   await client.profiles.update('brand', { removeImage: true });
   assert.deepEqual(JSON.parse(calls[2].init.body), { remove_image: true });
 });
+
+test('posts.validate sends the post as JSON with platform as a list', async () => {
+  const { client, calls } = fake(() => json({ success: true, ok: true, kind: 'video', profile_username: 'brand', errors: [], warnings: [], platforms: { tiktok: { ok: true, errors: [], warnings: [] } } }));
+  const r = await client.posts.validate({ user: 'brand', platforms: ['tiktok'], title: 'Launch', video: 'https://example.com/a.mp4', media: { size_bytes: 1000, duration_seconds: 12 }, reframe: true, extra: { tiktok_privacy_level: 'PUBLIC_TO_EVERYONE' } });
+  assert.equal(r.ok, true);
+  assert.equal(calls[0].url, 'https://api.test/v1/posts/validate');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { kind: 'video', user: 'brand', title: 'Launch', tiktok_privacy_level: 'PUBLIC_TO_EVERYONE', reframe: 'true', platform: ['tiktok'], video: 'https://example.com/a.mp4', media: { size_bytes: 1000, duration_seconds: 12 } });
+});
+
+test('shortLinks and bio call the link endpoints', async () => {
+  const { client, calls } = fake(() => json({ success: true }));
+  await client.shortLinks.create('brand', { url: 'https://example.com', utmSource: 'tiktok', utmCampaign: 'launch' });
+  assert.deepEqual([calls[0].init.method, calls[0].url], ['POST', 'https://api.test/v1/short-links']);
+  assert.deepEqual(JSON.parse(calls[0].init.body), { profile_username: 'brand', url: 'https://example.com', utm_source: 'tiktok', utm_campaign: 'launch' });
+  await client.shortLinks.list('brand', { limit: 10 });
+  assert.equal(calls[1].url, 'https://api.test/v1/short-links?profile_username=brand&limit=10');
+  await client.shortLinks.get('sl_1', { days: 7 });
+  assert.equal(calls[2].url, 'https://api.test/v1/short-links/sl_1?days=7');
+  await client.shortLinks.delete('sl_1');
+  assert.deepEqual([calls[3].init.method, calls[3].url], ['DELETE', 'https://api.test/v1/short-links/sl_1']);
+
+  await client.bio.set('brand', { slug: 'brand', published: true, avatarUrl: null, showPosts: true, links: [{ id: 'bl_1', title: 'Shop', url: 'https://example.com/shop' }] });
+  assert.deepEqual([calls[4].init.method, calls[4].url], ['PUT', 'https://api.test/v1/bio']);
+  assert.deepEqual(JSON.parse(calls[4].init.body), { profile_username: 'brand', slug: 'brand', published: true, avatar_url: null, show_posts: true, links: [{ id: 'bl_1', title: 'Shop', url: 'https://example.com/shop' }] });
+  await client.bio.get('brand');
+  assert.equal(calls[5].url, 'https://api.test/v1/bio?profile_username=brand');
+  await client.bio.addLink('brand', { title: 'Blog', url: 'https://example.com/blog', visible: false });
+  assert.deepEqual(JSON.parse(calls[6].init.body), { profile_username: 'brand', title: 'Blog', url: 'https://example.com/blog', visible: false });
+  await client.bio.removeLink('brand', 'bl_2');
+  assert.deepEqual([calls[7].init.method, calls[7].url], ['DELETE', 'https://api.test/v1/bio/links/bl_2?profile_username=brand']);
+});
+
+test('evergreen and templates call their endpoints', async () => {
+  const { client, calls } = fake(() => json({ success: true }));
+  await client.evergreen.set('req_1', { everyWeeks: 4, maxTimes: 3, platforms: ['x'] });
+  assert.deepEqual([calls[0].init.method, calls[0].url], ['PUT', 'https://api.test/v1/evergreen/req_1']);
+  assert.deepEqual(JSON.parse(calls[0].init.body), { every_weeks: 4, max_times: 3, platforms: ['x'] });
+  await client.evergreen.list({ username: 'brand' });
+  assert.equal(calls[1].url, 'https://api.test/v1/evergreen?profile_username=brand');
+  await client.evergreen.get('req_1');
+  await client.evergreen.stop('req_1');
+  assert.deepEqual([calls[3].init.method, calls[3].url], ['DELETE', 'https://api.test/v1/evergreen/req_1']);
+
+  await client.templates.create({ kind: 'hashtags', name: 'Launch', body: '#launch' });
+  assert.deepEqual(JSON.parse(calls[4].init.body), { kind: 'hashtags', name: 'Launch', body: '#launch' });
+  await client.templates.update('tpl_1', { name: 'New', username: null });
+  assert.deepEqual([calls[5].init.method, calls[5].url], ['PATCH', 'https://api.test/v1/templates/tpl_1']);
+  assert.deepEqual(JSON.parse(calls[5].init.body), { name: 'New', profile_username: null });
+  await client.templates.list({ kind: 'caption', username: 'brand' });
+  assert.equal(calls[6].url, 'https://api.test/v1/templates?kind=caption&profile_username=brand');
+  await client.templates.delete('tpl_1');
+  assert.equal(calls[7].init.method, 'DELETE');
+});
+
+test('clips and competitors call their endpoints', async () => {
+  const { client, calls } = fake((url) => json(url.includes('/v1/clips/') ? { success: true, job_id: 'clj_1', status: 'completed', clips: [] } : { success: true }));
+  await client.clips.create('med_1');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { media_id: 'med_1' });
+  assert.equal((await client.clips.wait('clj_1')).status, 'completed');
+  assert.equal(calls[1].url, 'https://api.test/v1/clips/clj_1');
+  await client.clips.list({ mediaId: 'med_1', limit: 5 });
+  assert.equal(calls[2].url, 'https://api.test/v1/clips?media_id=med_1&limit=5');
+
+  await client.competitors.add('@name', { platform: 'youtube' });
+  assert.deepEqual(JSON.parse(calls[3].init.body), { account: '@name', platform: 'youtube' });
+  await client.competitors.list();
+  assert.equal(calls[4].url, 'https://api.test/v1/competitors');
+  await client.competitors.history('cmp_1', { days: 90 });
+  assert.equal(calls[5].url, 'https://api.test/v1/competitors/cmp_1/history?days=90');
+  await client.competitors.remove('cmp_1');
+  assert.deepEqual([calls[6].init.method, calls[6].url], ['DELETE', 'https://api.test/v1/competitors/cmp_1']);
+});

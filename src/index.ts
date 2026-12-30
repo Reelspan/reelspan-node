@@ -4,7 +4,7 @@
 // Robust by default: network errors, 429s and 5xx answers are retried with backoff (honouring Retry-After), and every
 // post carries an Idempotency-Key, so a retried post is never published twice.
 
-export const VERSION = '1.10.0';
+export const VERSION = '1.11.0';
 
 export type Fields = Record<string, string | number | boolean | string[] | undefined | null>;
 /** A file to upload: bytes with a name, a Blob or File, or a public https URL (Google Drive and Dropbox share links work). */
@@ -318,6 +318,73 @@ const reframeFields = (p: VideoReframe): Fields => ({
   reframe_fill: p.reframeFill,
   ...Object.fromEntries(Object.entries(p.aspects ?? {}).map(([k, v]) => [`${k}_aspect`, v])),
 });
+/** A short link: `short_url` redirects to `url` (the address with its UTM tags) and counts clicks by day. */
+export type ShortLink = Json & {
+  id: string;
+  code: string;
+  short_url: string;
+  url: string;
+  target_url: string;
+  utm: { source: string | null; medium: string | null; campaign: string | null; content: string | null; term: string | null };
+  platform: string | null;
+  clicks: number;
+  created_at: string;
+};
+export type BioLink = Json & { id: string; title: string; url: string; thumbnail_url: string | null; visible: boolean; clicks: number };
+/** A profile's link-in-bio page; `url` is null until the page is first saved. */
+export type BioPage = Json & { url: string | null; slug: string | null; published: boolean; title: string; about: string; avatar_url: string | null; show_posts: boolean; indexable: boolean; accent: string | null; links: BioLink[] };
+/** A link to send in `bio.set`: pass `id` to keep an existing link and its clicks. */
+export type BioLinkInput = { id?: string; title: string; url: string; thumbnailUrl?: string | null; visible?: boolean };
+export type Evergreen = Json & {
+  request_id: string;
+  profile_username?: string;
+  title?: string | null;
+  platforms: string[];
+  every_weeks: number;
+  max_times: number;
+  times_posted: number;
+  /** false when finished or paused by a problem (see last_error) */
+  active: boolean;
+  next_at: string | null;
+  last_request_id: string | null;
+  last_error: string | null;
+};
+export type TemplateKind = 'caption' | 'hashtags' | 'first_comment';
+export type Template = Json & { id: string; kind: TemplateKind; name: string; body: string; profile_username: string | null; created_at: string; updated_at: string };
+export type Clip = { media_id: string; title: string; why: string; start_seconds: number; end_seconds: number; duration_seconds: number; url: string | null };
+/** An AI clip job: poll `clips.get` until `status` is `completed`, then post each clip's `media_id`. */
+export type ClipJob = Json & {
+  job_id: string;
+  media_id: string | null;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  stage: 'reading' | 'transcribing' | 'choosing' | 'cutting' | 'saving' | null;
+  progress: number;
+  source_seconds: number;
+  credits: number;
+  clips: Clip[];
+  error: string | null;
+  error_code: string | null;
+  created_at: string;
+  finished_at: string | null;
+};
+export type Competitor = Json & {
+  id: string;
+  platform: 'youtube' | 'bluesky' | 'mastodon';
+  handle: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  url: string | null;
+  metrics: Record<string, number>;
+  change: Record<string, { d7: number | null; d30: number | null }>;
+  last_checked_at: string | null;
+  last_error: string | null;
+  created_at: string;
+};
+export type ValidationIssue = { code: string; message: string; field?: string };
+export type ValidationCheck = { ok: boolean; errors: ValidationIssue[]; warnings: ValidationIssue[] };
+/** What a media URL holds, so `posts.validate` can check its size and length without fetching it. */
+export type ValidateMedia = { size_bytes?: number; duration_seconds?: number; width?: number; height?: number; type?: 'video' | 'image' | 'document' };
+export type ValidateResult = Json & { success: true; ok: boolean; kind: string; profile_username: string; errors: ValidationIssue[]; warnings: ValidationIssue[]; platforms: Record<string, ValidationCheck>; reframe?: Record<string, string> };
 export type LimitWindow = { used: number; limit: number; remaining: number; window_seconds: number };
 
 const postTarget = (t: PostTarget) => ({ request_id: t.requestId, platform: t.platform, user: t.user, post_id: t.postId });
@@ -514,6 +581,17 @@ export class Reelspan {
         ),
         ...postOpts(p),
       }),
+    /**
+     * Runs the publish checks for each network without publishing, storing or counting anything: `ok`, and per network
+     * its errors and warnings. Name media by id or URL; for a URL, `media` says what it holds (one per photo URL).
+     */
+    validate: (p: Omit<PostCommon, 'idempotencyKey' | 'async'> & VideoReframe & { kind?: 'video' | 'photo' | 'text' | 'document'; videoMediaId?: string; video?: string; photoMediaIds?: string[]; photos?: string[]; documentMediaId?: string; document?: string; media?: ValidateMedia | ValidateMedia[] }) => {
+      const { 'platform[]': platform, async_upload: _, ...fields } = common(p);
+      return this.request<ValidateResult>('POST', '/v1/posts/validate', {
+        json: { kind: p.kind ?? 'video', ...fields, ...reframeFields(p), platform, video_media_id: p.videoMediaId, video: p.video, photo_media_ids: p.photoMediaIds, photos: p.photos, document_media_id: p.documentMediaId, document: p.document, media: p.media },
+        signal: p.signal,
+      });
+    },
     /** A PDF to LinkedIn, shown as a swipeable document. */
     document: (p: PostCommon & { document?: FileInput; documentMediaId?: string }) => {
       const form = new FormData();
@@ -1006,6 +1084,104 @@ export class Reelspan {
   /** Pricing beyond the list: the seasonal offer while it runs, this workspace's own discount, and its plan. */
   readonly offers = {
     get: () => this.request<Json & Offers>('GET', '/v1/offers'),
+  };
+
+  /** UTM short links: each redirects to its address with the tags set and counts clicks by day (no cookies, no IP addresses kept). */
+  readonly shortLinks = {
+    create: (username: string, input: { url: string; utmSource?: string; utmMedium?: string; utmCampaign?: string; utmContent?: string; utmTerm?: string; platform?: string }) =>
+      this.request<Json & { success: true; short_link: ShortLink }>('POST', '/v1/short-links', {
+        json: { profile_username: username, url: input.url, utm_source: input.utmSource, utm_medium: input.utmMedium, utm_campaign: input.utmCampaign, utm_content: input.utmContent, utm_term: input.utmTerm, platform: input.platform },
+      }),
+    list: (username: string, opts: { limit?: number } = {}) => this.request<Json & { success: true; short_links: ShortLink[] }>('GET', '/v1/short-links', { query: { profile_username: username, limit: opts.limit } }),
+    /** With its clicks per day (UTC) over the last `days` (default 30). */
+    get: (id: string, opts: { days?: number } = {}) => this.request<Json & { success: true; short_link: ShortLink; daily: { day: string; clicks: number }[] }>('GET', `/v1/short-links/${enc(id)}`, { query: { days: opts.days } }),
+    /** It stops redirecting. */
+    delete: (id: string) => this.request<Json & { success: true }>('DELETE', `/v1/short-links/${enc(id)}`),
+  };
+
+  /** A profile's link-in-bio page: a public page at the app's /b/{slug} with its links and their clicks. */
+  readonly bio = {
+    get: (username: string) => this.request<Json & { success: true; bio: BioPage }>('GET', '/v1/bio', { query: { profile_username: username } }),
+    /**
+     * Creates or changes the page; what you leave out stays as it is. It answers 404 until `published` is true.
+     * `links`, when sent, replaces the whole list: pass each link's `id` to keep it and its clicks.
+     */
+    set: (username: string, page: { slug?: string; published?: boolean; title?: string; about?: string; avatarUrl?: string | null; showPosts?: boolean; indexable?: boolean; accent?: string | null; links?: BioLinkInput[] }) =>
+      this.request<Json & { success: true; bio: BioPage }>('PUT', '/v1/bio', {
+        json: {
+          profile_username: username,
+          slug: page.slug,
+          published: page.published,
+          title: page.title,
+          about: page.about,
+          avatar_url: page.avatarUrl,
+          show_posts: page.showPosts,
+          indexable: page.indexable,
+          accent: page.accent,
+          links: page.links?.map((l) => ({ id: l.id, title: l.title, url: l.url, thumbnail_url: l.thumbnailUrl, visible: l.visible })),
+        },
+      }),
+    /** Adds a link at the end. */
+    addLink: (username: string, link: Omit<BioLinkInput, 'id'>) =>
+      this.request<Json & { success: true; link: BioLink }>('POST', '/v1/bio/links', { json: { profile_username: username, title: link.title, url: link.url, thumbnail_url: link.thumbnailUrl, visible: link.visible } }),
+    removeLink: (username: string, linkId: string) => this.request<Json & { success: true }>('DELETE', `/v1/bio/links/${enc(linkId)}`, { query: { profile_username: username } }),
+  };
+
+  /** Evergreen posts: a published post sent again every few weeks, each copy a new post in the profile's next free queue slot. */
+  readonly evergreen = {
+    list: (opts: { username?: string } = {}) => this.request<Json & { success: true; evergreen: Evergreen[] }>('GET', '/v1/evergreen', { query: { profile_username: opts.username } }),
+    get: (requestId: string) => this.request<Json & { success: true; evergreen: Evergreen }>('GET', `/v1/evergreen/${enc(requestId)}`),
+    /** A copy every `everyWeeks` weeks (1 to 52), up to `maxTimes` copies (1 to 52); each counts as an upload. Calling it again changes the settings. */
+    set: (requestId: string, opts: { everyWeeks: number; maxTimes: number; platforms?: string[] }) =>
+      this.request<Json & { success: true; evergreen: Evergreen }>('PUT', `/v1/evergreen/${enc(requestId)}`, { json: { every_weeks: opts.everyWeeks, max_times: opts.maxTimes, platforms: opts.platforms } }),
+    /** No more copies; those already queued stay (cancel them with `scheduled.cancel`). */
+    stop: (requestId: string) => this.request<Json & { success: true; request_id: string }>('DELETE', `/v1/evergreen/${enc(requestId)}`),
+  };
+
+  /** Saved captions, hashtag groups and first comments, for the whole workspace or one profile. */
+  readonly templates = {
+    /** With `username`, the ones that profile can use: the workspace's and its own. */
+    list: (opts: { kind?: TemplateKind; username?: string } = {}) => this.request<Json & { success: true; templates: Template[] }>('GET', '/v1/templates', { query: { kind: opts.kind, profile_username: opts.username } }),
+    get: (id: string) => this.request<Json & { success: true; template: Template }>('GET', `/v1/templates/${enc(id)}`),
+    /** `name` is unique per kind in the workspace. Leave out `username` for a workspace template. */
+    create: (input: { kind: TemplateKind; name: string; body: string; username?: string }) =>
+      this.request<Json & { success: true; template: Template }>('POST', '/v1/templates', { json: { kind: input.kind, name: input.name, body: input.body, profile_username: input.username } }),
+    /** Send only what changes; `username: null` makes it a workspace template. */
+    update: (id: string, patch: { name?: string; body?: string; username?: string | null }) =>
+      this.request<Json & { success: true; template: Template }>('PATCH', `/v1/templates/${enc(id)}`, { json: { name: patch.name, body: patch.body, profile_username: patch.username } }),
+    delete: (id: string) => this.request<Json & { success: true; id: string }>('DELETE', `/v1/templates/${enc(id)}`),
+  };
+
+  /**
+   * AI clips: the 3 to 5 best moments of a long video (30 seconds to 60 minutes), each cut to 9:16 and kept in the
+   * media library. One AI credit per started 5 minutes of video, charged when the job completes.
+   */
+  readonly clips = {
+    create: (mediaId: string) => this.request<ClipJob & { success: true }>('POST', '/v1/clips', { json: { media_id: mediaId } }),
+    get: (jobId: string) => this.request<ClipJob & { success: true }>('GET', `/v1/clips/${enc(jobId)}`),
+    list: (q: { mediaId?: string; limit?: number } = {}) => this.request<Json & { success: true; jobs: ClipJob[] }>('GET', '/v1/clips', { query: { media_id: q.mediaId, limit: q.limit } }),
+    /** Polls until the job completes or fails (every 5 seconds, up to `timeoutMs`, default 30 minutes). */
+    wait: async (jobId: string, opts: { timeoutMs?: number; signal?: AbortSignal } = {}) => {
+      const until = Date.now() + (opts.timeoutMs ?? 30 * 60_000);
+      for (;;) {
+        const r = await this.clips.get(jobId);
+        if (r.status === 'completed' || r.status === 'failed' || Date.now() > until) return r;
+        await new Promise((res) => setTimeout(res, 5000));
+        opts.signal?.throwIfAborted();
+      }
+    },
+  };
+
+  /** Public YouTube, Bluesky and Mastodon accounts you follow, with their numbers read once a day. */
+  readonly competitors = {
+    list: () => this.request<Json & { success: true; competitors: Competitor[]; limit: number; networks: string[] }>('GET', '/v1/competitors'),
+    /** By its link, or a handle with `platform`. */
+    add: (account: string, opts: { platform?: 'youtube' | 'bluesky' | 'mastodon' } = {}) => this.request<Json & { success: true; competitor: Competitor }>('POST', '/v1/competitors', { json: { account, platform: opts.platform } }),
+    /** Its numbers per day over the last `days` (default 30), oldest first. */
+    history: (id: string, opts: { days?: number } = {}) =>
+      this.request<Json & { success: true; competitor: Competitor; history: { date: string; metrics: Record<string, number> }[] }>('GET', `/v1/competitors/${enc(id)}/history`, { query: { days: opts.days } }),
+    /** Stops following it and deletes its kept numbers. */
+    remove: (id: string) => this.request<Json & { success: true; id: string }>('DELETE', `/v1/competitors/${enc(id)}`),
   };
 
   readonly approvals = {
